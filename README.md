@@ -4,7 +4,9 @@ Persian online-first Android assistant.
 
 ## Implemented
 - Persian chat UI with conversation history saved locally.
-- Online LLM responses through a public community endpoint (availability and free access are not guaranteed).
+- Automatic AI-provider failover: Pollinations Classic first, then Kilo AI Gateway using a free model when available.
+- Provider cooldowns after failures/rate limits, so a recently failing endpoint is skipped briefly.
+- OpenAI-compatible chat payload and recent conversation context are shared across providers. Free public access is rate-limited and can change; failover is sequential, not simultaneous.
 - Persian speech input using Android speech recognition and optional Persian text-to-speech.
 - Launch installed apps by label.
 - Open Google search in browser.
