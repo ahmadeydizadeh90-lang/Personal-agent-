@@ -76,10 +76,48 @@ public class MainActivity extends Activity {
   return false;
  }
  private String ask(String q)throws Exception{
-  HttpURLConnection c=(HttpURLConnection)new URL(API).openConnection();c.setRequestMethod("POST");c.setConnectTimeout(25000);c.setReadTimeout(70000);c.setDoOutput(true);c.setRequestProperty("Content-Type","application/json; charset=utf-8");
-  JSONObject body=new JSONObject();body.put("model","openai");JSONArray m=new JSONArray();JSONObject sys=new JSONObject();sys.put("role","system");sys.put("content","تو Personal agent هستی، یک دستیار فارسی دقیق و کاربردی. طبیعی و مفصل اما بدون حاشیه جواب بده. ابزارهای محلی این برنامه فقط فرمان‌های مستقیم بازکردن اپ، جستجوی مرورگر، اسکرول، عقب، خانه، اعلان، کلیک روی متن و تایپ را پشتیبانی می‌کنند. برای کاری که ابزار نداری ادعا نکن انجام دادی؛ صادقانه بگو. هرگز اطلاعات ساختگی یا وضعیت اجرای جعلی نده. اگر کاربر درباره انجام عملی روی گوشی گفت، بگو فرمان‌های پشتیبانی‌شده را دقیق وارد کند.");
-  m.put(sys);int start=Math.max(0,history.size()-12);for(int i=start;i<history.size();i++)m.put(history.get(i));JSONObject u=new JSONObject();u.put("role","user");u.put("content",q);m.put(u);body.put("messages",m);
-  try(OutputStream o=c.getOutputStream()){o.write(body.toString().getBytes("UTF-8"));}int code=c.getResponseCode();InputStream in=code>=200&&code<300?c.getInputStream():c.getErrorStream();ByteArrayOutputStream out=new ByteArrayOutputStream();byte[] b=new byte[4096];int n;while((n=in.read(b))!=-1)out.write(b,0,n);String raw=new String(out.toByteArray(),"UTF-8");c.disconnect();if(code<200||code>=300)throw new Exception("HTTP "+code);return new JSONObject(raw).getJSONArray("choices").getJSONObject(0).getJSONObject("message").getString("content");
+  JSONArray m=new JSONArray();
+  JSONObject sys=new JSONObject();sys.put("role","system");sys.put("content","تو Personal agent هستی، یک دستیار فارسی دقیق و کاربردی. طبیعی و مفصل اما بدون حاشیه جواب بده. ابزارهای محلی این برنامه فقط فرمان‌های مستقیم بازکردن اپ، جستجوی مرورگر، اسکرول، عقب، خانه، اعلان، کلیک روی متن و تایپ را پشتیبانی می‌کنند. برای کاری که ابزار نداری ادعا نکن انجام دادی؛ صادقانه بگو. هرگز اطلاعات ساختگی یا وضعیت اجرای جعلی نده. اگر کاربر درباره انجام عملی روی گوشی گفت، بگو فرمان‌های پشتیبانی‌شده را دقیق وارد کند.");
+  m.put(sys);
+  int from=Math.max(0,history.size()-12);
+  for(int i=from;i<history.size();i++)m.put(history.get(i));
+  StringBuilder failures=new StringBuilder();
+  String answer=tryProvider("pollinations","https://text.pollinations.ai/openai","openai",m,45_000L);
+  if(answer!=null)return answer;
+  failures.append("Pollinations");
+  answer=tryProvider("kilo","https://ai-gateway.kilo.ai/api/v1/chat/completions","minimax/minimax-m2.1:free",m,60_000L);
+  if(answer!=null)return answer;
+  failures.append(" و Kilo Gateway");
+  throw new Exception("همه مسیرهای هوش مصنوعی فعلاً در دسترس نیستند ("+failures+"). کمی بعد دوباره تلاش کن.");
+ }
+ private String tryProvider(String key,String endpoint,String model,JSONArray messages,long cooldown)throws Exception{
+  long until=prefs.getLong("cooldown_"+key,0L);
+  if(System.currentTimeMillis()<until)return null;
+  HttpURLConnection c=null;
+  try{
+   c=(HttpURLConnection)new URL(endpoint).openConnection();
+   c.setRequestMethod("POST");c.setConnectTimeout(6000);c.setReadTimeout(15000);c.setDoOutput(true);
+   c.setRequestProperty("Content-Type","application/json; charset=utf-8");
+   c.setRequestProperty("Accept","application/json");
+   JSONObject body=new JSONObject();body.put("model",model);body.put("messages",messages);body.put("temperature",0.7);
+   try(OutputStream o=c.getOutputStream()){o.write(body.toString().getBytes("UTF-8"));}
+   int code=c.getResponseCode();
+   InputStream in=(code>=200&&code<300)?c.getInputStream():c.getErrorStream();
+   ByteArrayOutputStream out=new ByteArrayOutputStream();
+   if(in!=null){byte[] b=new byte[4096];int n;while((n=in.read(b))!=-1)out.write(b,0,n);in.close();}
+   String raw=new String(out.toByteArray(),"UTF-8");
+   if(code<200||code>=300)throw new IOException("HTTP "+code);
+   JSONObject response=new JSONObject(raw);
+   String content=response.getJSONArray("choices").getJSONObject(0).getJSONObject("message").optString("content","").trim();
+   if(content.isEmpty())throw new IOException("پاسخ خالی");
+   prefs.edit().remove("cooldown_"+key).apply();
+   return content;
+  }catch(Exception e){
+   long wait=cooldown;
+   if(e.getMessage()!=null&&e.getMessage().contains("429"))wait=Math.max(wait,90_000L);
+   prefs.edit().putLong("cooldown_"+key,System.currentTimeMillis()+wait).apply();
+   return null;
+  }finally{if(c!=null)c.disconnect();}
  }
  private void listen(){try{Intent i=new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);i.putExtra(RecognizerIntent.EXTRA_LANGUAGE,"fa-IR");i.putExtra(RecognizerIntent.EXTRA_PROMPT,"فرمانت را بگو");startActivityForResult(i,41);}catch(Exception e){addMessage("تشخیص گفتار در دسترس نیست.",false,false);}}
  @Override protected void onActivityResult(int r,int c,Intent d){super.onActivityResult(r,c,d);if(r==41&&c==RESULT_OK&&d!=null){ArrayList<String>a=d.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS);if(a!=null&&!a.isEmpty()){input.setText(a.get(0));send();}}}
