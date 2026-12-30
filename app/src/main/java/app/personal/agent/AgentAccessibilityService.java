@@ -11,7 +11,7 @@ import java.util.Locale;
 public class AgentAccessibilityService extends AccessibilityService {
  private static AgentAccessibilityService instance;
  public static AgentAccessibilityService getInstance(){return instance;}
- @Override protected void onServiceConnected(){super.onServiceConnected();instance=this;}
+ @Override public void onServiceConnected(){super.onServiceConnected();instance=this;}
  @Override public void onAccessibilityEvent(AccessibilityEvent e){}
  @Override public void onInterrupt(){}
  @Override public void onDestroy(){instance=null;super.onDestroy();}
