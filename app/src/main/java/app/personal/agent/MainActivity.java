@@ -3,6 +3,7 @@ package app.personal.agent;
 import android.app.*;
 import android.os.*;
 import android.content.*;
+import android.net.Uri;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.graphics.Typeface;
