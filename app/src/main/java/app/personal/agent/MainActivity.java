@@ -3,9 +3,12 @@ package app.personal.agent;
 import android.app.*;
 import android.os.*;
 import android.content.*;
+import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
 import android.speech.RecognizerIntent;
+import android.speech.tts.TextToSpeech;
 import android.view.*;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.*;
@@ -18,14 +21,22 @@ public class MainActivity extends Activity {
     private LinearLayout messages;
     private EditText input;
     private ScrollView scroll;
+    private TextToSpeech tts;
+    private boolean ttsReady=false;
     private static final String API = "https://text.pollinations.ai/openai";
 
     @Override public void onCreate(Bundle b) {
         super.onCreate(b);
         getWindow().setStatusBarColor(Color.rgb(13,15,20));
         getWindow().setNavigationBarColor(Color.rgb(13,15,20));
+        tts = new TextToSpeech(this, status -> {
+            if(status==TextToSpeech.SUCCESS) {
+                int result=tts.setLanguage(new Locale("fa","IR"));
+                ttsReady=result!=TextToSpeech.LANG_MISSING_DATA && result!=TextToSpeech.LANG_NOT_SUPPORTED;
+            }
+        });
         buildUi();
-        addMessage("سلام! من Personal agent هستم. بگو چه کاری انجام بدم.", false);
+        addMessage("سلام! من Personal agent هستم. می‌تونی با من گفتگو کنی، با صدا فرمان بدی یا ازم بخوای برنامه‌ای رو باز کنم.", false);
     }
 
     private int dp(float v) { return (int)(v * getResources().getDisplayMetrics().density); }
@@ -78,22 +89,32 @@ public class MainActivity extends Activity {
             String answer;
             try { answer = askOnline(q); } catch(Exception e) { answer = "اتصال به سرویس هوش مصنوعی برقرار نشد. اینترنت یا محدودیت سرویس را بررسی کن.\nجزئیات: " + e.getMessage(); }
             final String result=answer;
-            runOnUiThread(() -> { messages.removeView(wait); addMessage(result,false); });
+            runOnUiThread(() -> { messages.removeView(wait); addMessage(result,false); speak(result); });
         }).start();
+    }
+
+    private void speak(String value) {
+        if(ttsReady && tts!=null) tts.speak(value,TextToSpeech.QUEUE_FLUSH,null,"personal-agent-answer");
     }
 
     private boolean handleLocalCommand(String q) {
         String s=q.toLowerCase(Locale.ROOT);
-        if(s.contains("اسکرول") || s.contains("پایین برو")) {
+        if(s.contains("اسکرول") || s.contains("پایین برو") || s.contains("برو پایین")) {
             AgentAccessibilityService a=AgentAccessibilityService.getInstance();
-            if(a!=null) { a.scroll(true); addMessage("فرمان پیمایش ارسال شد.",false); }
+            if(a!=null) { boolean ok=a.scroll(true); addMessage(ok?"فرمان پیمایش ارسال شد.":"عنصر قابل پیمایش پیدا نشد.",false); }
             else addMessage("برای کنترل پیمایش، سرویس دسترس‌پذیری را از تنظیمات اندروید و با انتخاب خودت فعال کن.",false);
             return true;
         }
-        if(s.contains("برگرد عقب")) {
+        if(s.contains("برگرد عقب") || s.equals("عقب")) {
             AgentAccessibilityService a=AgentAccessibilityService.getInstance();
             if(a!=null) { a.goBack(); addMessage("فرمان بازگشت ارسال شد.",false); }
             else addMessage("برای این کار ابتدا سرویس دسترس‌پذیری را فعال کن.",false);
+            return true;
+        }
+        if(s.startsWith("جستجو کن ") || s.startsWith("سرچ کن ")) {
+            String term=q.substring(q.indexOf(' ')+1).trim();
+            try { Intent i=new Intent(Intent.ACTION_VIEW,Uri.parse("https://www.google.com/search?q="+java.net.URLEncoder.encode(term,"UTF-8"))); startActivity(i); addMessage("جستجو در مرورگر باز شد.",false); }
+            catch(Exception e) { addMessage("باز کردن مرورگر ممکن نشد.",false); }
             return true;
         }
         if(s.startsWith("باز کن ") || s.startsWith("برنامه ")) {
@@ -116,7 +137,7 @@ public class MainActivity extends Activity {
         c.setRequestMethod("POST"); c.setConnectTimeout(20000); c.setReadTimeout(60000); c.setDoOutput(true);
         c.setRequestProperty("Content-Type","application/json; charset=utf-8");
         JSONObject body=new JSONObject(); body.put("model","openai"); JSONArray msgs=new JSONArray();
-        JSONObject system=new JSONObject(); system.put("role","system"); system.put("content","تو یک دستیار فارسی‌زبان، دقیق و کاربردی هستی. پاسخ‌ها را طبیعی و روشن بده. اگر کاربر فرمانی برای کنترل گوشی داد، صادقانه بگو کدام قابلیت واقعاً در دسترس است.");
+        JSONObject system=new JSONObject(); system.put("role","system"); system.put("content","تو دستیار هوشمند Personal agent هستی. فارسی طبیعی و دقیق پاسخ بده. ادعا نکن که کاری روی گوشی انجام دادی مگر برنامه واقعاً نتیجه را گزارش کرده باشد. برای فرمان‌هایی که ابزار محلی ندارند، راهنمایی کن و محدودیت را شفاف بگو.");
         JSONObject user=new JSONObject(); user.put("role","user"); user.put("content",prompt); msgs.put(system); msgs.put(user); body.put("messages",msgs);
         try(OutputStream os=c.getOutputStream()) { os.write(body.toString().getBytes("UTF-8")); }
         int code=c.getResponseCode(); InputStream is=code>=200&&code<300?c.getInputStream():c.getErrorStream();
@@ -140,5 +161,9 @@ public class MainActivity extends Activity {
             ArrayList<String> r=data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS);
             if(r!=null&&!r.isEmpty()) { input.setText(r.get(0)); sendMessage(); }
         }
+    }
+    @Override protected void onDestroy() {
+        if(tts!=null) { tts.stop(); tts.shutdown(); }
+        super.onDestroy();
     }
 }
